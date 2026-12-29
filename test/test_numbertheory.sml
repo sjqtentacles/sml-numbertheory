@@ -128,7 +128,11 @@ struct
         ([2,3,5,7,11,13,17,19,23,29], NT.sieve 30)
     ; Harness.checkInt "pi(100) = 25"  (25,  List.length (NT.sieve 100))
     ; Harness.checkInt "pi(1000) = 168" (168, List.length (NT.sieve 1000))
-    ; Harness.checkInt "pi(10000) = 1229" (1229, List.length (NT.sieve 10000)) )
+    ; Harness.checkInt "pi(10000) = 1229" (1229, List.length (NT.sieve 10000))
+    (* endpoints around a prime square, where the outer loop stops *)
+    ; Harness.checkIntList "sieve 48" ([2,3,5,7,11,13,17,19,23,29,31,37,41,43,47], NT.sieve 48)
+    ; Harness.checkIntList "sieve 49" (NT.sieve 48, NT.sieve 49)
+    ; Harness.checkIntList "sieve 4"  ([2,3], NT.sieve 4) )
 
   (* ---- factor ---- *)
 
@@ -154,6 +158,14 @@ struct
     ; checkFactorList "factor (2^31-1)(2^61-1) [rho]"
         ([m31, m61], B.mul (m31, m61))
     ; checkFactor "factor 600851475143" (bs "600851475143")   (* Project Euler 3 *)
+    (* the least composite that is a strong pseudoprime to every base 2..37 *)
+    ; checkFactorList "factor 318665857834031151167461 (strong pseudoprime)"
+        ([bs "399165290221", bs "798330580441"], bs "318665857834031151167461")
+    (* primes above that bound go through the Lucas test too *)
+    ; List.app
+        (fn e => let val p = B.sub (B.pow (b 2, b e), one)
+                 in checkFactorList ("factor 2^" ^ Int.toString e ^ "-1 (prime)") ([p], p) end)
+        [89, 107, 127]
     ; Harness.checkRaises "factor 0 raises" (fn () => NT.factor zero)
     ; Harness.checkRaises "factor ~6 raises" (fn () => NT.factor (b ~6))
     end
@@ -283,6 +295,9 @@ struct
                 andalso B.compare (r, B.sub (pp, r)) <> GREATER (* smaller root *) )
           end
 
+  fun checkSqrtDomain name (a, p) =
+    Harness.check name ((ignore (NT.tonelliShanks (a, p)); false) handle Domain => true)
+
   fun tonelliTests () =
     ( Harness.section "tonelliShanks (modular square root)"
     ; checkSqrt "sqrt(10) mod 13 = 6"     ("6", (10, 13))
@@ -299,7 +314,18 @@ struct
     ; checkSqrtRoundtrip "roundtrip 1 mod 7"   (1, 7)
     ; checkSqrtRoundtrip "roundtrip 4 mod 7"   (4, 7)
     ; checkSqrtRoundtrip "roundtrip 9 mod 23"  (9, 23)
-    ; checkSqrtRoundtrip "roundtrip 10 mod 997 (p=1 mod 4)" (10, 997) )
+    ; checkSqrtRoundtrip "roundtrip 10 mod 997 (p=1 mod 4)" (10, 997)
+    ; checkSqrt "sqrt(1) mod 2 = 1"       ("1", (1, 2))
+    ; checkSqrt "sqrt(6) mod 2 = 0"       ("0", (6, 2))
+    ; List.app
+        (fn (a, p) =>
+           checkSqrtDomain ("sqrt(" ^ Int.toString a ^ ") mod " ^ Int.toString p ^ " raises Domain")
+                           (b a, b p))
+        [(3, 8), (0, 9), (2, 9), (4, 15), (1, 1), (1, 0), (1, ~7)]
+    ; checkSqrtDomain "sqrt mod 399165290221*798330580441 raises Domain"
+        (b 4, bs "318665857834031151167461")
+    ; checkSqrtDomain "sqrt mod 1287836182261*2575672364521 raises Domain"
+        (b 4, B.mul (bs "1287836182261", bs "2575672364521")) )
 
   (* ---- primitiveRoot ---- *)
 
