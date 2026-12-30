@@ -5,6 +5,7 @@
    primality -- are taken straight from [BigInt] ([gcd], [modpow],
    [isProbablePrime]); this module never re-implements them.  What it adds:
 
+     - a strong Lucas test, on top of Miller-Rabin, for large candidates,
      - [sieve]      sieve of Eratosthenes over machine ints,
      - [factor]     trial division by small primes, then Pollard's rho,
      - [modInverse] extended Euclidean algorithm,
@@ -41,14 +42,14 @@ struct
         val () = Array.update (a, 0, false)
         val () = Array.update (a, 1, false)
         fun mark i =
-          if i * i > n then ()
+          if i > n div i then ()   (* i * i > n, without overflow *)
           else
             ( if Array.sub (a, i)
               then
                 let
                   fun strike j =
-                    if j > n then ()
-                    else (Array.update (a, j, false); strike (j + i))
+                    ( Array.update (a, j, false)
+                    ; if j > n - i then () else strike (j + i) )
                 in strike (i * i) end
               else ()
             ; mark (i + 1) )
@@ -58,10 +59,105 @@ struct
           else collect (i - 1, if Array.sub (a, i) then i :: acc else acc)
       in collect (n, []) end
 
-  (* ---- primality: call BigInt's deterministic Miller-Rabin ---- *)
+  (* ---- Jacobi symbol ---- *)
+
+  val four  = B.fromInt 4
+  val eight = B.fromInt 8
+
+  fun jacobi (a, n) =
+    if isEven n orelse B.compare (n, one) = LESS then raise Domain
+    else
+      let
+        fun loop (a, n, t) =
+          let val a = bmod (a, n)
+          in
+            if isZero a then (if beq (n, one) then t else 0)
+            else
+              let
+                fun rem2 (a, t) =
+                  if isEven a then
+                    let
+                      val t' =
+                        case B.toInt (bmod (n, eight)) of
+                            SOME 3 => ~t
+                          | SOME 5 => ~t
+                          | _ => t
+                    in rem2 (bdiv (a, two), t') end
+                  else (a, t)
+                val (a, t) = rem2 (a, t)
+                val t =
+                  if B.toInt (bmod (a, four)) = SOME 3
+                     andalso B.toInt (bmod (n, four)) = SOME 3
+                  then ~t else t
+              in loop (n, a, t) end
+          end
+      in loop (a, n, 1) end
+
+  (* ---- primality ----
+
+     BigInt's Miller-Rabin uses the fixed bases 2..37, which is a proof only
+     below [mrLimit], the least composite that passes all twelve.  From there on
+     a strong Lucas test (Selfridge's parameters) is required as well; together
+     they contain the Baillie-PSW test, for which no composite is known to
+     pass. *)
 
   val mrRounds = B.fromInt 12
-  fun isPrime n = B.isProbablePrime (n, mrRounds)
+  val mrLimit  = valOf (B.fromString "318665857834031151167461")
+
+  (* [strongLucas n] for odd n > 1 that is not a perfect square *)
+  fun strongLucas n =
+    let
+      (* first D in 5, ~7, 9, ~11, ... with (D/n) = ~1; NONE when some |D| < n
+         shares a factor with n *)
+      fun findD d =
+        case jacobi (B.fromInt d, n) of
+            ~1 => SOME d
+          | 0 => if B.compare (B.fromInt (Int.abs d), n) = LESS then NONE
+                 else findD (next d)
+          | _ => findD (next d)
+      and next d = if d > 0 then ~(d + 2) else ~d + 2
+    in
+      case findD 5 of
+          NONE => false
+        | SOME d =>
+            let
+              val bd = B.fromInt d
+              val q  = B.fromInt ((1 - d) div 4)      (* P = 1, Q = (1-D)/4 *)
+              fun md x = bmod (x, n)
+              fun half x = bdiv (if isEven x then x else B.add (x, n), two)
+              fun split (k, s) = if isEven k then split (bdiv (k, two), s + 1) else (k, s)
+              val (k, s) = split (B.add (n, one), 0)  (* n + 1 = k * 2^s *)
+              fun doubleV (v, qk) = md (B.sub (B.mul (v, v), B.mul (two, qk)))
+              (* (U, V, Q^m) for the prefix m of k's bits, top bit first *)
+              fun ladder (i, u, v, qk) =
+                if i < 0 then (u, v, qk)
+                else
+                  let
+                    val u2 = md (B.mul (u, v))
+                    val v2 = doubleV (v, qk)
+                    val q2 = md (B.mul (qk, qk))
+                  in
+                    if B.testBit (k, i)
+                    then ladder (i - 1, half (md (B.add (u2, v2))),
+                                 half (md (B.add (B.mul (bd, u2), v2))),
+                                 md (B.mul (q2, q)))
+                    else ladder (i - 1, u2, v2, q2)
+                  end
+              val (u, v, qk) = ladder (B.bitLength k - 2, one, one, md q)
+              fun anyV (r, v, qk) =
+                r > 0 andalso
+                (isZero v orelse anyV (r - 1, doubleV (v, qk), md (B.mul (qk, qk))))
+            in
+              isZero u orelse anyV (s, v, qk)
+            end
+    end
+
+  fun isSquare n = let val r = B.isqrt n in beq (B.mul (r, r), n) end
+
+  fun isPrime n =
+    B.isProbablePrime (n, mrRounds)
+    andalso (B.compare (n, mrLimit) = LESS
+             orelse (not (isSquare n) andalso strongLucas n))
 
   (* ---- Pollard's rho: a non-trivial divisor of a composite, odd, small-
      factor-free n.  Floyd cycle detection on f(x) = x^2 + c (mod n); retry
@@ -203,49 +299,20 @@ struct
               else go (ps, SOME p, B.mul (phi, B.sub (p, one)))(* new prime *)
       in go (factor n, NONE, one) end
 
-  (* ---- Jacobi symbol (and Legendre, which delegates) ---- *)
-
-  val four  = B.fromInt 4
-  val eight = B.fromInt 8
-
-  fun jacobi (a, n) =
-    if isEven n orelse B.compare (n, one) = LESS then raise Domain
-    else
-      let
-        fun loop (a, n, t) =
-          let val a = bmod (a, n)
-          in
-            if isZero a then (if beq (n, one) then t else 0)
-            else
-              let
-                fun rem2 (a, t) =
-                  if isEven a then
-                    let
-                      val t' =
-                        case B.toInt (bmod (n, eight)) of
-                            SOME 3 => ~t
-                          | SOME 5 => ~t
-                          | _ => t
-                    in rem2 (bdiv (a, two), t') end
-                  else (a, t)
-                val (a, t) = rem2 (a, t)
-                val t =
-                  if B.toInt (bmod (a, four)) = SOME 3
-                     andalso B.toInt (bmod (n, four)) = SOME 3
-                  then ~t else t
-              in loop (n, a, t) end
-          end
-      in loop (a, n, 1) end
+  (* ---- Legendre symbol: the Jacobi symbol on a prime modulus ---- *)
 
   fun legendre (a, p) = jacobi (a, p)
 
   (* ---- Tonelli-Shanks: a square root of n modulo an odd prime p ---- *)
 
   fun tonelliShanks (n, p) =
+    (* the search for a non-residue below need not end when p is composite *)
+    if not (isPrime p) then raise Domain
+    else
     let
       val a = bmod (n, p)
     in
-      if isZero a then SOME zero
+      if beq (p, two) orelse isZero a then SOME a
       else
         let
           val pm1 = B.sub (p, one)

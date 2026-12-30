@@ -29,7 +29,9 @@ sig
      non-decreasing order, so that the product of the list equals n and every
      element is prime.  [factor 1] is the empty list.  Small factors are
      stripped by trial division and the remaining cofactor is split with
-     Pollard's rho, primality being decided by [BigInt.isProbablePrime].
+     Pollard's rho.  Primality is decided by [BigInt.isProbablePrime], which is
+     a proof below 318665857834031151167461; larger candidates must also pass a
+     strong Lucas test (no composite passing both is known).
      Raises [Domain] for n <= 0. *)
   val factor : BigInt.int -> BigInt.int list
 
@@ -64,12 +66,12 @@ sig
   val legendre : BigInt.int * BigInt.int -> int
 
   (* [tonelliShanks (n, p)] is SOME r with 0 <= r < p and r*r = n (mod p) -- a
-     modular square root of n mod the odd prime p -- or NONE when n is a
+     modular square root of n mod the prime p -- or NONE when n is a
      quadratic non-residue mod p.  When n = 0 (mod p) the root is 0.  Of the
      two roots r and p-r the smaller is returned, so the result is
-     deterministic.  The caller is responsible for p being an odd prime (the
-     value is only meaningful then); it is computed by the Tonelli-Shanks
-     algorithm. *)
+     deterministic; for p = 2 the root is n mod 2.  It is computed by the
+     Tonelli-Shanks algorithm.  Raises [Domain] when p is not a prime (in
+     particular for p < 2). *)
   val tonelliShanks : BigInt.int * BigInt.int -> BigInt.int option
 
   (* [primitiveRoot p] is SOME g, the smallest primitive root modulo p -- a

@@ -41,13 +41,13 @@ end
 | Function | What it does | Notes |
 | --- | --- | --- |
 | `sieve n` | All primes `2 <= p <= n`, ascending | sieve of Eratosthenes; `[]` for `n < 2` |
-| `factor n` | Prime factors of `n >= 1`, non-decreasing, product `= n` | trial division by small primes, then Pollard's rho; primality via Miller-Rabin. `Domain` for `n <= 0` |
+| `factor n` | Prime factors of `n >= 1`, non-decreasing, product `= n` | trial division by small primes, then Pollard's rho; primality via Miller-Rabin, plus a strong Lucas test for large candidates. `Domain` for `n <= 0` |
 | `modInverse (a, m)` | `SOME x`, `0 <= x < \|m\|`, `a*x = 1 (mod m)`, else `NONE` | extended Euclid; `Domain` when `m = 0` |
 | `crt [(a1,m1), ...]` | Unique `x` in `[0, M)` with `x = ai (mod mi)`, else `NONE` | general (non-coprime) CRT; `[]` → `SOME 0`; each `mi >= 1` (`Domain` otherwise) |
 | `eulerPhi n` | Euler's totient `phi(n)`, `n >= 1` | from the factorization; `Domain` for `n <= 0` |
 | `jacobi (a, n)` | Jacobi symbol `(a/n)` for odd `n >= 1` | `Domain` when `n` is even or `< 1` |
 | `legendre (a, p)` | Legendre symbol `(a/p)` for an odd prime `p` | coincides with Jacobi on a prime modulus |
-| `tonelliShanks (n, p)` | `SOME r`, `0 <= r < p`, `r*r = n (mod p)`, else `NONE` | modular square root mod the odd prime `p`; `NONE` for a non-residue; returns the smaller of the two roots (deterministic); `n = 0` → `SOME 0` |
+| `tonelliShanks (n, p)` | `SOME r`, `0 <= r < p`, `r*r = n (mod p)`, else `NONE` | modular square root mod the prime `p`; `NONE` for a non-residue; returns the smaller of the two roots (deterministic); `n = 0` → `SOME 0`; `Domain` when `p` is not prime |
 | `primitiveRoot p` | `SOME g`, the smallest primitive root mod `p`, else `NONE` | a generator of the units mod `p`; intended for prime `p` (where one always exists); `Domain` for `p < 1` |
 | `moebius n` | Möbius function `μ(n)`, `n >= 1`: `1`/`~1`/`0` | `~1`/`1` by parity of the (distinct) prime count when square-free, `0` otherwise; `μ(1)=1`; `Domain` for `n <= 0` |
 
@@ -59,8 +59,10 @@ end
   division (this alone clears the common small-factor cases), then splits the
   remaining cofactor with **Pollard's rho** (`f(x) = x^2 + c (mod n)`, Floyd
   cycle detection, retried with a fresh `c` on collapse). Each candidate is
-  classified with `BigInt.isProbablePrime` (deterministic Miller-Rabin), so
-  the returned factors are genuinely prime and their product is the input.
+  classified with `BigInt.isProbablePrime` (Miller-Rabin to the bases 2..37),
+  which is a proof below 318665857834031151167461, the least composite that
+  passes it. Larger candidates must also pass a strong Lucas test with
+  Selfridge's parameters; no composite passing both is known.
 - **`modInverse`** runs the **extended Euclidean algorithm** to recover the
   Bézout coefficient; the inverse exists iff `gcd(a, m) = 1`.
 - **`crt`** folds the congruences pairwise with the general CRT merge, which
@@ -171,13 +173,13 @@ examples/
   sources.mlb
 test/
   harness.sml                                 shared assertion harness
-  test_numbertheory.sml                       canonical vectors (123 checks)
+  test_numbertheory.sml                       canonical vectors (141 checks)
   entry.sml / main.sml
 ```
 
 ## Tests
 
-123 deterministic checks: the sieve against `pi(100)=25`, `pi(1000)=168`,
+141 deterministic checks: the sieve against `pi(100)=25`, `pi(1000)=168`,
 `pi(10000)=1229`; factorizations of known composites including the classic
 Pollard-rho target `8051 = 83*97`, `10062757 = 1009*9973`, Project Euler's
 `600851475143`, and large semiprimes built from the Mersenne primes
